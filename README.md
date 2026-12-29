@@ -114,6 +114,10 @@ pnpm preview        # 本地预览构建产物
 - **主题**：用自研 `ThemeProvider`（[src/lib/theme.tsx](./src/lib/theme.tsx)），不直接用 `next-themes` 的 Provider——后者会在 React 树里渲染 `<script>`，React 19 会报警；首屏 class 由 [index.html](./index.html) 的内联脚本提前写入。
 - **API 调用**：页面不直接 `fetch`，统一走 [src/api/endpoints.ts](./src/api/endpoints.ts)；错误是 `ApiError`（`status` / `code`），401 由 [client.ts](./src/api/client.ts) 广播给 auth。
 - **token**：只由 `client.ts` 读写 `localStorage['tg_down.token']`，不要拼进 URL 或日志。
+  为让 `<img>`/`<video>`/新标签页等带不上 Authorization 头的请求也能通过鉴权，`client.ts`
+  会把 token 同步到同源 Cookie `tg_down_auth`（`SameSite=Strict`，HTTPS 下加 `Secure`）；
+  后端只对媒体类 GET/HEAD 请求接受该 Cookie，退出登录或 401 时同步清除。
+  注意：这是跨仓库约定，修改 Cookie 名需同时改 `tg_down_server/internal/server/middleware.go`。
 - **可访问性**：`AppShell` 提供「跳到主要内容」；路由切换后聚焦 `main`（首次加载不抢焦点）；
   页面标题通过 `useDocumentTitle`/`PageHeader` 写入 `document.title`；异步骨架用
   `role="status"`，对话框焦点由 Base UI 管理；新增交互控件必须带可读标签。

@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  AUTH_COOKIE_NAME,
   ApiError,
   TOKEN_STORAGE_KEY,
   UNAUTHORIZED_EVENT,
+  authCookieString,
   describeError,
   request,
+  setStoredToken,
 } from "./client"
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -47,6 +50,7 @@ beforeEach(() => {
     dispatchEvent: (event: Event) => target.dispatchEvent(event),
     addEventListener: target.addEventListener.bind(target),
     removeEventListener: target.removeEventListener.bind(target),
+    location: { protocol: "http:" },
   })
 
   fetchMock = vi.fn()
@@ -146,6 +150,35 @@ describe("request", () => {
       status: 502,
       code: "bad_response",
     })
+  })
+})
+
+describe("媒体鉴权 Cookie", () => {
+  it("编码 token 并带上 SameSite=Strict", () => {
+    expect(authCookieString("a b+c")).toBe(
+      `${AUTH_COOKIE_NAME}=a%20b%2Bc; Path=/; SameSite=Strict`
+    )
+  })
+
+  it("清除 Cookie 时设置 Max-Age=0", () => {
+    const cookie = authCookieString(null)
+    expect(cookie).toContain(`${AUTH_COOKIE_NAME}=;`)
+    expect(cookie).toContain("Max-Age=0")
+  })
+
+  it("HTTPS 下附加 Secure", () => {
+    expect(authCookieString("t", true)).toContain("; Secure")
+  })
+
+  it("setStoredToken 写入与清除 Cookie", () => {
+    const doc = { cookie: "" }
+    vi.stubGlobal("document", doc)
+
+    setStoredToken("t k")
+    expect(doc.cookie).toBe(authCookieString("t k"))
+
+    setStoredToken(null)
+    expect(doc.cookie).toContain("Max-Age=0")
   })
 })
 

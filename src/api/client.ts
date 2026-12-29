@@ -8,6 +8,9 @@ const API_BASE = "/api/v1"
 
 export const TOKEN_STORAGE_KEY = "tg_down.token"
 
+/** 与后端 middleware.go 的 authCookieName 保持一致。 */
+export const AUTH_COOKIE_NAME = "tg_down_auth"
+
 /** 任意请求返回 401 时广播，由 AuthProvider 统一跳登录页。 */
 export const UNAUTHORIZED_EVENT = "tg_down:unauthorized"
 
@@ -58,6 +61,29 @@ export function getStoredToken(): string | null {
   }
 }
 
+/**
+ * 生成媒体子资源用的鉴权 Cookie。
+ *
+ * <img>/<video>/新标签页无法携带 Authorization 头，所以把 token 镜像到同源
+ * Cookie；后端只对读取媒体文件的 GET/HEAD 请求接受它。token 不拼进 URL。
+ */
+export function authCookieString(token: string | null, secure = false): string {
+  const attrs = `Path=/; SameSite=Strict${secure ? "; Secure" : ""}`
+  if (!token) {
+    return `${AUTH_COOKIE_NAME}=; Max-Age=0; ${attrs}`
+  }
+  return `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}; ${attrs}`
+}
+
+function setAuthCookie(token: string | null): void {
+  if (typeof document === "undefined") {
+    return
+  }
+  const secure =
+    typeof window !== "undefined" && window.location?.protocol === "https:"
+  document.cookie = authCookieString(token, Boolean(secure))
+}
+
 export function setStoredToken(token: string | null): void {
   try {
     if (token) {
@@ -68,6 +94,13 @@ export function setStoredToken(token: string | null): void {
   } catch {
     /* 隐私模式等场景下 localStorage 不可用：本次会话仍可通过 state 携带 token */
   }
+  // 即使 localStorage 不可用也要同步 Cookie，本页的图片请求才能通过鉴权。
+  setAuthCookie(token)
+}
+
+/** 启动时把已保存的 token 同步到媒体 Cookie（兼容只存过 localStorage 的旧版本）。 */
+export function syncAuthCookie(): void {
+  setAuthCookie(getStoredToken())
 }
 
 /** 把异常翻译成可直接展示的中文文案。 */

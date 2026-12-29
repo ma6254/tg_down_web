@@ -12,6 +12,7 @@ import {
   getStoredToken,
   isApiError,
   setStoredToken,
+  syncAuthCookie,
 } from "@/api/client"
 import { api } from "@/api/endpoints"
 import { AuthContext, type AuthState, type AuthStatus } from "@/hooks/use-auth"
@@ -56,6 +57,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setError(describeError(err))
       setStatus("offline")
     }
+  }, [])
+
+  useEffect(() => {
+    // 启动时同步一次：已经保存在 localStorage 的 token 也能让图片请求带上鉴权。
+    syncAuthCookie()
   }, [])
 
   useEffect(() => {
