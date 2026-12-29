@@ -40,14 +40,32 @@ describe("applyDownloadEvent", () => {
     expect(list?.[0].status).toBe("done")
   })
 
-  it("task.update 对未知任务插到最前面", () => {
+  it("task.update 新任务排在下载中的任务之后", () => {
     const client = setup([task({ id: 1 })])
     applyDownloadEvent(client, {
       event: "task.update",
       data: task({ id: 2, status: "pending" }),
     })
     const list = client.getQueryData<DownloadTask[]>(queryKeys.downloads)
-    expect(list?.map((item) => item.id)).toEqual([2, 1])
+    expect(list?.map((item) => item.id)).toEqual([1, 2])
+  })
+
+  it("恢复排在队尾，完成按最近时间倒序", () => {
+    const client = setup([])
+    const update = (patch: Partial<DownloadTask>) =>
+      applyDownloadEvent(client, { event: "task.update", data: task(patch) })
+    const ids = () =>
+      client.getQueryData<DownloadTask[]>(queryKeys.downloads)?.map((t) => t.id)
+    update({ id: 2, status: "pending", queue_order: 2 })
+    update({ id: 1, status: "pending", queue_order: 1 })
+    update({ id: 3, status: "running" })
+    expect(ids()).toEqual([3, 1, 2])
+    update({ id: 1, status: "paused" })
+    update({ id: 1, status: "pending", queue_order: 4 })
+    expect(ids()).toEqual([3, 2, 1])
+    update({ id: 3, status: "done", updated_micros: 10 })
+    update({ id: 2, status: "done", updated_micros: 20 })
+    expect(ids()).toEqual([1, 2, 3])
   })
 
   it("task.progress 只更新 offset/speed", () => {

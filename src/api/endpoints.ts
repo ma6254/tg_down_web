@@ -186,10 +186,13 @@ export const api = {
       })
     },
     list(
-      params: { status?: DownloadStatus; limit?: number } = {},
+      params: { status?: DownloadStatus; limit?: number; queue?: boolean } = {},
       signal?: AbortSignal
     ): Promise<DownloadTask[]> {
       const query = new URLSearchParams()
+      if (params.queue) {
+        query.set("queue", "true")
+      }
       if (params.status) {
         query.set("status", params.status)
       }

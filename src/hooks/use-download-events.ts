@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { openDownloadEvents, type DownloadEvent } from "@/api/events"
 import { queryKeys } from "@/api/query-keys"
+import { compareDownloadTasks } from "@/lib/download"
 import type { DownloadTask } from "@/api/types"
 
 export type DownloadEventsStatus = "connecting" | "connected" | "disconnected"
@@ -114,12 +115,9 @@ export function applyDownloadEvent(
       }
       queryClient.setQueryData<DownloadTask[]>(queryKeys.downloads, (current) => {
         const list = current ?? []
-        const index = list.findIndex((item) => item.id === task.id)
-        if (index < 0) {
-          return [task, ...list]
-        }
-        const next = list.slice()
-        next[index] = task
+        const next = list.filter((item) => item.id !== task.id)
+        const index = next.findIndex((item) => compareDownloadTasks(task, item) < 0)
+        next.splice(index < 0 ? next.length : index, 0, task)
         return next
       })
       return

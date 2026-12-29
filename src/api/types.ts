@@ -344,6 +344,8 @@ export type DownloadStatus = "pending" | "running" | "paused" | "done" | "failed
 
 /** 下载任务的状态快照，对应 GET /downloads 的数组元素。 */
 export interface DownloadTask {
+  queue_order?: number
+  updated_micros?: number
   id: number
   link: string
   account_id: number

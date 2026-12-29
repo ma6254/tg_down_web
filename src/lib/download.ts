@@ -5,6 +5,21 @@ import type {
   MediaKind,
 } from "@/api/types"
 
+/** 下载中和等待中的任务按调度顺序排列，其余按最近状态变化倒序。 */
+export function compareDownloadTasks(a: DownloadTask, b: DownloadTask): number {
+  const group = (task: DownloadTask) =>
+    task.status === "running" ? 0 : task.status === "pending" ? 1 : 2
+  const diff = group(a) - group(b)
+  if (diff) return diff
+  if (group(a) < 2) {
+    return (a.queue_order ?? 0) - (b.queue_order ?? 0) || a.id - b.id
+  }
+  return (
+    (b.updated_micros ?? b.updated_at * 1_000_000) -
+      (a.updated_micros ?? a.updated_at * 1_000_000) || b.id - a.id
+  )
+}
+
 /** 状态的中文标签。 */
 export const DOWNLOAD_STATUS_LABELS: Record<DownloadStatus, string> = {
   pending: "排队中",

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/api/endpoints"
 import { queryKeys } from "@/api/query-keys"
 import type { DownloadAction, DownloadCreateRequest } from "@/api/types"
-import { hasActiveDownloads } from "@/lib/download"
+import { compareDownloadTasks, hasActiveDownloads } from "@/lib/download"
 
 /**
  * 下载任务列表；有进行中的任务时每 2s 轮询一次进度。
@@ -13,7 +13,10 @@ import { hasActiveDownloads } from "@/lib/download"
 export function useDownloads({ poll = true }: { poll?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.downloads,
-    queryFn: ({ signal }) => api.downloads.list({ limit: 200 }, signal),
+    queryFn: async ({ signal }) => {
+      const tasks = await api.downloads.list({ queue: true, limit: 200 }, signal)
+      return tasks.sort(compareDownloadTasks)
+    },
     refetchInterval: (query) => {
       if (!poll) {
         return false
