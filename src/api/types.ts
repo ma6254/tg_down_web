@@ -374,6 +374,11 @@ export interface DownloadTask {
   updated_at: number
 }
 
+export interface DownloadStats {
+  total_speed: number
+  running_tasks: number
+}
+
 /** GET /downloads/stats/history 的一个聚合点。 */
 export interface DownloadSpeedPoint {
   /** 桶起始时间，Unix 秒。 */
@@ -392,7 +397,7 @@ export interface DownloadSpeedHistory {
   sample_interval: number
   /** 平均/峰值统计的起点：上次清空时间或窗口起点，Unix 秒。 */
   stats_since: number
-  /** 区间内全部原始样本的平均值（含空闲 0 值），B/s。 */
+  /** 任务运行期间的平均值（含等待数据的 0 值），B/s。 */
   average_speed: number
   /** 区间内单个原始样本的峰值，B/s。 */
   peak_speed: number
@@ -400,6 +405,9 @@ export interface DownloadSpeedHistory {
 }
 
 export interface DownloadCreateRequest {
+  /** 单行提交时的原帖，用于查找相册缓存。 */
+  preview_link?: string
+  background_comments?: boolean
   links: string[]
   /**
    * 为 true 时完成后覆盖同名文件（不再追加 " (1)" 后缀），
@@ -432,6 +440,7 @@ export interface DownloadFailure {
 
 /** POST /downloads 的结果：新建、重启、已存在、跳过与失败分开返回。 */
 export interface DownloadCreateResponse {
+  pending_comments?: number
   created: number[]
   /** 覆盖模式下被重置并重新入队的已有任务。 */
   restarted?: number[]

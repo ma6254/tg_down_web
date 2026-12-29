@@ -16,6 +16,7 @@ import type {
   DownloadHistoryInput,
   DownloadHistoryList,
   DownloadSpeedHistory,
+  DownloadStats,
   DownloadStatus,
   DownloadTask,
   Health,
@@ -205,14 +206,23 @@ export const api = {
     get(id: number, signal?: AbortSignal): Promise<DownloadTask> {
       return request<DownloadTask>(`/downloads/${id}`, { signal })
     },
-    /** 历史速度曲线：from/to 为 Unix 秒，bucket 省略时服务端自动选粒度。 */
+    stats(signal?: AbortSignal): Promise<DownloadStats> {
+      return request<DownloadStats>("/downloads/stats", { signal, timeoutMs: 4_000 })
+    },
+    /** 实时曲线使用服务端当前时间，指定区间仍接受 Unix 秒。 */
     speedHistory(
-      params: { from: number; to: number; bucket?: number },
+      params: ({ window: number } | { from: number; to: number }) & {
+        bucket?: number
+      },
       signal?: AbortSignal
     ): Promise<DownloadSpeedHistory> {
       const query = new URLSearchParams()
-      query.set("from", String(params.from))
-      query.set("to", String(params.to))
+      if ("window" in params) {
+        query.set("window", String(params.window))
+      } else {
+        query.set("from", String(params.from))
+        query.set("to", String(params.to))
+      }
       if (params.bucket) {
         query.set("bucket", String(params.bucket))
       }

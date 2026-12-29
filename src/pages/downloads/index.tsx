@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/sheet"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { useDownloadEvents } from "@/hooks/use-download-events"
 import { useCreateDownloads, useDownloads } from "@/hooks/use-downloads"
 import { useDownloadDraft } from "@/hooks/use-download-draft"
 import {
@@ -124,7 +125,11 @@ export function DownloadsPage() {
   // 任务状态用于媒体行的「下载 / 重新下载」判断；常驻侧栏的任务查询在有活动
   // 任务时每 2s 轮询，队列页还有 SSE，这里只读共享缓存、不重复轮询。
   const downloads = useDownloads({ poll: false })
+  useDownloadEvents()
   const createDownloads = useCreateDownloads()
+  const inFlight = useRef(new Set<string>())
+  const [submitting, setSubmitting] = useState<ReadonlySet<string>>(new Set())
+  const [submittingAll, setSubmittingAll] = useState(false)
 
   const targets = splitLinks(links)
   const data = preview.data
@@ -168,31 +173,43 @@ export function DownloadsPage() {
     return map
   }, [downloads.data])
 
-  /**
-   * 提交下载任务。
-   *
-   * single=true 时后端只下载链接指向的那条消息，不把相册展开成整组，
-   * 供媒体列表里的单行按钮使用；「全部下载」与表单提交保持整组语义。
-   * allowOverLimit=true 用于用户二次确认后强行下载超过账号单文件上限的媒体。
-   */
-  function enqueue(links: string[], single = false, allowOverLimit = false) {
-    if (links.length === 0) {
-      return
-    }
-    createDownloads.mutate(
-      { links, overwrite, single, allow_over_limit: allowOverLimit || undefined },
-      {
-        onSuccess: (result) => {
-          const summary = summarizeCreateResult(result)
-          if (result.failed?.length) {
-            toast.warning(`已提交：${summary}`)
-          } else {
-            toast.success(`已提交：${summary}`)
-          }
-        },
-        onError: (error) => toast.error(describeError(error)),
+  // 同一相册的多行只提交一次原帖，后端按消息顺序展开。
+  const allBusy = submittingAll || mediaRows.some((row) => submitting.has(row.link))
+
+  async function enqueue(
+    links: string[],
+    single = false,
+    allowOverLimit = false,
+    previewLink?: string
+  ) {
+    const keys = single ? links : mediaRows.map((row) => row.link)
+    if (!links.length || keys.some((key) => inFlight.current.has(key))) return
+    for (const key of keys) inFlight.current.add(key)
+    setSubmitting(new Set(inFlight.current))
+    if (!single) setSubmittingAll(true)
+    try {
+      // mutateAsync 让并行点击的每一次提交都有独立的完成和失败反馈。
+      const result = await createDownloads.mutateAsync({
+        links: [...new Set(links)],
+        overwrite,
+        single,
+        preview_link: previewLink,
+        background_comments: !single,
+        allow_over_limit: allowOverLimit || undefined,
+      })
+      const summary = summarizeCreateResult(result)
+      if (result.failed?.length) {
+        toast.warning(`已提交：${summary}`, { description: result.failed[0].error })
+      } else {
+        toast.success(`已提交：${summary}`)
       }
-    )
+    } catch (error) {
+      toast.error(describeError(error))
+    } finally {
+      for (const key of keys) inFlight.current.delete(key)
+      setSubmitting(new Set(inFlight.current))
+      if (!single) setSubmittingAll(false)
+    }
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -717,15 +734,15 @@ export function DownloadsPage() {
               <Button
                 variant="outline"
                 size="xs"
-                disabled={mediaRows.length === 0 || createDownloads.isPending}
-                onClick={() => enqueue(mediaRows.map((row) => row.link))}
+                disabled={mediaRows.length === 0 || allBusy}
+                onClick={() => enqueue(mediaRows.map((row) => row.item.link || row.link))}
                 title={
                   mediaRows.length === 0 ? "没有可下载的媒体" : "为全部媒体创建下载任务"
                 }
                 aria-label="全部下载"
               >
-                <DownloadIcon />
-                全部下载
+                {submittingAll ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}
+                {submittingAll ? "提交中…" : "全部下载"}
               </Button>
             </CardAction>
           </CardHeader>
@@ -742,9 +759,9 @@ export function DownloadsPage() {
                       media={row.media}
                       task={tasksByLink.get(row.link)}
                       overwrite={overwrite}
-                      busy={createDownloads.isPending}
+                      busy={submitting.has(row.link)}
                       onDownload={(allowOverLimit) =>
-                        enqueue([row.link], true, allowOverLimit)
+                        enqueue([row.link], true, allowOverLimit, row.item.link)
                       }
                     />
                   ))}
@@ -788,7 +805,7 @@ export function DownloadsPage() {
           }
         }}
         onDownload={(link) => enqueue([link], true)}
-        downloading={createDownloads.isPending}
+        downloading={submitting}
       />
     </>
   )
@@ -1220,10 +1237,17 @@ function MediaRow({
               }
               onDownload()
             }}
-            title={actionTitle}
-            aria-label={actionLabel}
+            title={busy ? "正在提交下载任务" : actionTitle}
+            aria-busy={busy}
+            aria-label={busy ? "正在提交下载任务" : actionLabel}
           >
-            {canRestart ? <RefreshCwIcon /> : <DownloadIcon />}
+            {busy ? (
+              <Loader2Icon className="animate-spin" />
+            ) : canRestart ? (
+              <RefreshCwIcon />
+            ) : (
+              <DownloadIcon />
+            )}
           </Button>
         </div>
       </li>

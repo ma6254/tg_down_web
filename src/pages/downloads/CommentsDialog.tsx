@@ -45,7 +45,7 @@ interface CommentsDialogProps {
   item: PreviewItem | null
   /** 评论媒体下载入口；不传时隐藏下载按钮。 */
   onDownload?: (link: string) => void
-  downloading?: boolean
+  downloading?: ReadonlySet<string>
 }
 
 /**
@@ -59,7 +59,7 @@ export function CommentsDialog({
   onOpenChange,
   item,
   onDownload,
-  downloading = false,
+  downloading = new Set<string>(),
 }: CommentsDialogProps) {
   const query = useComments(item?.link ?? null, open)
   if (!item) {
@@ -241,7 +241,7 @@ function CommentItem({
 }: {
   comment: PreviewComment
   onDownload?: (link: string) => void
-  downloading: boolean
+  downloading: ReadonlySet<string>
 }) {
   const author = commentAuthorName(comment)
   const parsedDate = new Date(comment.date * 1000)
@@ -349,7 +349,7 @@ function CommentMedia({
 }: {
   media: PreviewMedia
   onDownload?: (link: string) => void
-  downloading: boolean
+  downloading: ReadonlySet<string>
 }) {
   const [failed, setFailed] = useState(false)
   const Icon =
@@ -410,11 +410,16 @@ function CommentMedia({
           size="icon-sm"
           className="shrink-0"
           onClick={() => onDownload?.(link)}
-          disabled={downloading}
+          disabled={downloading.has(link)}
+          aria-busy={downloading.has(link)}
           title="下载这条评论里的媒体"
           aria-label={`下载 ${media.file_name}`}
         >
-          <DownloadIcon />
+          {downloading.has(link) ? (
+            <Loader2Icon className="animate-spin" />
+          ) : (
+            <DownloadIcon />
+          )}
         </Button>
       ) : null}
     </figure>

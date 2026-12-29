@@ -126,6 +126,9 @@ export function summarizeCreateResult(resp: DownloadCreateResponse): string {
   if (resp.skipped?.length) {
     parts.push(`跳过 ${resp.skipped.length}`)
   }
+  if (resp.pending_comments) {
+    parts.push(`后台读取 ${resp.pending_comments} 个帖子的评论`)
+  }
   if (resp.failed?.length) {
     parts.push(`失败 ${resp.failed.length}`)
   }

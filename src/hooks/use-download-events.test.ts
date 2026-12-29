@@ -78,6 +78,16 @@ describe("applyDownloadEvent", () => {
     expect(list?.[0]).toMatchObject({ status: "running", offset: 512, speed: 64 })
   })
 
+  it("延迟的采样不会把已完成的任务改回运行中", () => {
+    const client = setup([task({ status: "done", offset: 1000 })])
+    applyDownloadEvent(client, {
+      event: "task.progress",
+      data: { id: 1, offset: 512, speed: 64 },
+    })
+    const list = client.getQueryData<DownloadTask[]>(queryKeys.downloads)
+    expect(list?.[0]).toMatchObject({ status: "done", offset: 1000 })
+  })
+
   it("task.deleted 移除任务", () => {
     const client = setup([task({ id: 1 }), task({ id: 2 })])
     applyDownloadEvent(client, { event: "task.deleted", data: { id: 1 } })

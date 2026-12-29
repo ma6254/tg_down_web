@@ -1,5 +1,4 @@
 import type { DownloadSpeedPoint } from "@/api/types"
-import { SPEED_SMOOTH_WINDOW_MS } from "@/lib/download"
 import { formatBytes } from "@/lib/format"
 
 /** 速度曲线上的一个画布坐标点。 */
@@ -85,8 +84,8 @@ export function formatWindowLabel(windowSeconds: number): string {
   return `${(seconds / 60).toFixed(1)} 分钟`
 }
 
-/** 曲线滑动平均窗口（秒），与任务行共用同一个 10 秒常量。 */
-export const SPEED_CHART_SMOOTH_SECONDS = SPEED_SMOOTH_WINDOW_MS / 1000
+/** 曲线使用 3 秒尾随均速，当前速度保留原始采样。 */
+export const SPEED_CHART_SMOOTH_SECONDS = 3
 
 /** 曲线是否全为 0（包含空窗口）；用于无活动时的灰色展示。 */
 export function isSpeedHistoryIdle(points: DownloadSpeedPoint[]): boolean {
@@ -135,7 +134,7 @@ export function smoothSpeedPoints(
  */
 export function speedHistoryPollIntervalMs(
   downloadsActive: boolean,
-  latestPoint: DownloadSpeedPoint | undefined,
+  latestPoint: Pick<DownloadSpeedPoint, "running_tasks"> | undefined,
   activeMs = 1000,
   idleMs = 10_000
 ): number {

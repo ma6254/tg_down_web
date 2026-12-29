@@ -18,7 +18,6 @@ import {
 } from "@/components/ui/card"
 import {
   SPEED_HISTORY_WINDOW_SECONDS,
-  latestSpeedPoint,
   useDownloadSpeedHistory,
 } from "@/hooks/use-download-speed-history"
 import { useTheme } from "@/hooks/use-theme"
@@ -108,11 +107,13 @@ export function DownloadSpeedChart({
 }: DownloadSpeedChartProps) {
   const chartWindow = normalizeWindowSeconds(windowSeconds)
   const { resolvedTheme } = useTheme()
-  const history = useDownloadSpeedHistory({ windowSeconds: chartWindow })
+  const { stats, history } = useDownloadSpeedHistory({
+    windowSeconds: chartWindow,
+  })
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
 
-  // 曲线只做 10s 尾随平均；卡片上的当前/平均/峰值仍是接口原始统计。
+  // 曲线只做 3s 尾随平均；卡片上的当前/平均/峰值仍是接口原始统计。
   const points = useMemo(
     () =>
       smoothSpeedPoints(
@@ -122,26 +123,30 @@ export function DownloadSpeedChart({
       ),
     [history.data]
   )
-  const hasData = history.data !== undefined
-  const idle = hasData && isSpeedHistoryIdle(points)
+  const offline = stats.isError || stats.isPaused
+  const currentStats = offline ? undefined : stats.data
+  const currentSpeed = currentStats?.total_speed
+  const runningTasks = currentStats?.running_tasks
+  const live = (runningTasks ?? 0) > 0 && (currentSpeed ?? 0) > 0
+  const idle = runningTasks === 0
+  const statusLabel = offline
+    ? "离线"
+    : !currentStats
+      ? "连接中"
+      : idle
+        ? "空闲"
+        : live
+          ? "下载中"
+          : "等待数据"
 
-  const latest = latestSpeedPoint(history.data)
-  const currentSpeed = latest?.total_speed ?? 0
-  const runningTasks = latest?.running_tasks ?? 0
-  const averageSpeed = history.data?.average_speed ?? 0
-  // 峰值统计由后端按「上次清空」起点累计；曲线是 10s 均速，峰值标签仍用原始值。
-  const peakSpeed = history.data?.peak_speed ?? 0
-
-  const current = formatSpeedParts(hasData ? currentSpeed : undefined)
+  const historyFailed = history.isError || history.isPaused
+  const hasData = !!history.data && !historyFailed
+  const emptyChart = isSpeedHistoryIdle(points)
+  const averageSpeed = history.data?.average_speed
+  const peakSpeed = history.data?.peak_speed
+  const chartEnd = history.data?.to
+  const current = formatSpeedParts(currentSpeed)
   const windowLabel = formatWindowLabel(chartWindow)
-  const live = hasData && !idle
-  const statusLabel = hasData
-    ? idle
-      ? "空闲"
-      : "实时"
-    : history.isError
-      ? "离线"
-      : "连接中"
 
   // canvas 的 CSS 尺寸由布局决定，绘制尺寸按 devicePixelRatio 放大。
   useEffect(() => {
@@ -167,17 +172,16 @@ export function DownloadSpeedChart({
       width: size.width,
       height: size.height,
       windowSeconds: chartWindow,
+      end: chartEnd,
       points,
       peakSpeed: pointPeak,
-      inactive: idle,
+      inactive: !live,
       dark: resolvedTheme === "dark",
     })
-  }, [points, idle, resolvedTheme, size, chartWindow])
+  }, [points, live, resolvedTheme, size, chartWindow, chartEnd])
 
   const ariaLabel = hasData
-    ? idle
-      ? `最近 ${windowLabel}下载速度曲线（${SPEED_CHART_SMOOTH_SECONDS} 秒滑动平均），无活动`
-      : `最近 ${windowLabel}下载速度曲线（${SPEED_CHART_SMOOTH_SECONDS} 秒滑动平均），当前 ${formatSpeed(currentSpeed)}，平均 ${formatSpeed(averageSpeed)}，峰值 ${formatSpeed(peakSpeed)}`
+    ? `最近 ${windowLabel}下载速度曲线（${SPEED_CHART_SMOOTH_SECONDS} 秒滑动平均），${statusLabel}，运行期间平均 ${formatSpeed(averageSpeed)}，峰值 ${formatSpeed(peakSpeed)}`
     : "实时下载速度曲线"
 
   return (
@@ -215,7 +219,7 @@ export function DownloadSpeedChart({
           </Badge>
         </CardTitle>
         <CardDescription>
-          最近 {windowLabel} · 曲线为 {SPEED_CHART_SMOOTH_SECONDS} 秒滑动均速
+          最近 {windowLabel} · 曲线为 {SPEED_CHART_SMOOTH_SECONDS} 秒滑动均速 · 平均速度仅计运行时段
         </CardDescription>
       </CardHeader>
 
@@ -227,7 +231,7 @@ export function DownloadSpeedChart({
               <span
                 className={cn(
                   "font-heading text-4xl leading-none font-semibold tracking-tight tabular-nums sm:text-5xl",
-                  (idle || !hasData) && "text-muted-foreground"
+                  !live && "text-muted-foreground"
                 )}
               >
                 {current.value}
@@ -243,13 +247,13 @@ export function DownloadSpeedChart({
           <div className="grid w-full grid-cols-3 divide-x divide-border/60 overflow-hidden rounded-xl border border-border/60 bg-muted/25 sm:w-auto sm:min-w-72">
             <SpeedStat
               label="运行任务"
-              value={hasData ? `${runningTasks} 个` : "—"}
+              value={currentStats ? `${runningTasks} 个` : "—"}
               hint="当前正在执行的下载任务数"
             />
             <SpeedStat
               label="平均速度"
               value={hasData ? formatSpeed(averageSpeed) : "—"}
-              hint="区间内全部原始 1 秒采样的平均值（含空闲 0 值）"
+              hint="仅统计任务运行期间，包含等待数据的时间"
             />
             <SpeedStat
               label="峰值速度"
@@ -266,7 +270,7 @@ export function DownloadSpeedChart({
             role="img"
             aria-label={ariaLabel}
           />
-          {history.isError ? (
+          {historyFailed || offline ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-card/50 px-4 text-center">
               <CircleAlertIcon
                 className="size-5 text-destructive"
@@ -274,14 +278,17 @@ export function DownloadSpeedChart({
               />
               <p
                 className="text-xs text-muted-foreground"
-                title={describeError(history.error)}
+                title={describeError(stats.error ?? history.error)}
               >
-                速度曲线加载失败
+                {offline ? "实时速度连接中断" : "速度曲线加载失败"}
               </p>
               <Button
                 variant="outline"
                 size="xs"
-                onClick={() => void history.refetch()}
+                onClick={() => {
+                  void stats.refetch()
+                  void history.refetch()
+                }}
               >
                 <RefreshCwIcon />
                 重试
@@ -298,7 +305,7 @@ export function DownloadSpeedChart({
               />
               <p className="text-xs">加载速度曲线…</p>
             </div>
-          ) : idle ? (
+          ) : emptyChart && idle ? (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-center">
               <GaugeIcon
                 className="size-5 text-muted-foreground/70"
@@ -339,6 +346,7 @@ function SpeedStat({ label, value, hint }: SpeedStatProps) {
 }
 
 interface DrawOptions {
+  end?: number
   width: number
   height: number
   windowSeconds: number
@@ -370,7 +378,7 @@ function drawSpeedChart(canvas: HTMLCanvasElement, options: DrawOptions): void {
   const plotWidth = Math.max(1, width - padding.left - padding.right)
   const plotHeight = Math.max(1, height - padding.top - padding.bottom)
   const baseY = padding.top + plotHeight
-  const now = Math.floor(Date.now() / 1000)
+  const now = options.end ?? Math.floor(Date.now() / 1000)
   const windowSpan = normalizeWindowSeconds(windowSeconds)
   const from = now - windowSpan
   const maxSpeed = speedChartMax(peakSpeed)

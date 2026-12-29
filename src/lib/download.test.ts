@@ -121,6 +121,11 @@ describe("smoothSpeedSample", () => {
 })
 
 describe("summarizeCreateResult", () => {
+  it("区分已入队文件和后台读取中的评论", () => {
+    expect(summarizeCreateResult({ created: [1], existing: [], pending_comments: 2 }))
+      .toBe("新建 1，后台读取 2 个帖子的评论")
+  })
+
   it("把各计数拼成一句提示", () => {
     const resp: DownloadCreateResponse = {
       created: [1, 2],

@@ -2,8 +2,9 @@ import { useEffect, useState } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { openDownloadEvents, type DownloadEvent } from "@/api/events"
 import { queryKeys } from "@/api/query-keys"
-import { compareDownloadTasks } from "@/lib/download"
-import type { DownloadTask } from "@/api/types"
+import { toast } from "sonner"
+import { compareDownloadTasks, summarizeCreateResult } from "@/lib/download"
+import type { DownloadCreateResponse, DownloadTask } from "@/api/types"
 
 export type DownloadEventsStatus = "connecting" | "connected" | "disconnected"
 
@@ -108,6 +109,20 @@ export function applyDownloadEvent(
   event: DownloadEvent
 ): void {
   switch (event.event) {
+    case "comments.done": {
+      const result = event.data as DownloadCreateResponse
+      if (!Array.isArray(result?.created) || !Array.isArray(result.existing)) return
+      const summary = `评论区处理完成，${summarizeCreateResult(result)}`
+      if (result.failed?.length || result.skipped?.length) {
+        toast.warning(summary, {
+          description: result.failed?.[0]?.error ?? result.skipped?.[0]?.reason,
+        })
+      } else {
+        toast.success(summary)
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.downloads })
+      return
+    }
     case "task.update": {
       const task = event.data as DownloadTask
       if (!task || typeof task.id !== "number") {
@@ -134,10 +149,9 @@ export function applyDownloadEvent(
       }
       queryClient.setQueryData<DownloadTask[]>(queryKeys.downloads, (current) =>
         (current ?? []).map((task) =>
-          task.id === patch.id
+          task.id === patch.id && task.status === "running"
             ? {
                 ...task,
-                status: "running",
                 offset: patch.offset ?? task.offset,
                 speed: patch.speed ?? task.speed,
                 file_size: patch.size ?? task.file_size,
